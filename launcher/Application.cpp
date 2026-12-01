@@ -89,6 +89,7 @@
 #include <memory>
 #include <mutex>
 
+#include <QAbstractButton>
 #include <QAccessible>
 #include <QCommandLineParser>
 #include <QDebug>
@@ -98,7 +99,9 @@
 #include <QIcon>
 #include <QLibraryInfo>
 #include <QList>
+#include <QMouseEvent>
 #include <QNetworkAccessManager>
+#include <QSoundEffect>
 #include <QStringList>
 #include <QStringLiteral>
 #include <QStyle>
@@ -108,8 +111,10 @@
 #include <QWindow>
 #include <utility>
 
+#include "DiscordRPC.h"
 #include "InstanceList.h"
 
+#include <minecraft/PackProfile.h>
 #include <minecraft/auth/AccountList.h>
 #include "icons/IconList.h"
 #include "net/HttpMetaCache.h"
@@ -1056,6 +1061,9 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 #endif
 
     connect(this, &Application::aboutToQuit, this, [this]() {
+        if (m_discordRpc) {
+            m_discordRpc->shutdown();
+        }
         if (m_instances) {
             // save any remaining instance state
             m_instances->saveNow();
@@ -1221,6 +1229,16 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         installEventFilter(new ToolTipFilter);
     }
 
+    const QString clickSoundPath = applicationDirPath() + QStringLiteral("/sounds/click.wav");
+    if (QFileInfo::exists(clickSoundPath)) {
+        m_clickSound = std::make_unique<QSoundEffect>();
+        m_clickSound->setSource(QUrl::fromLocalFile(clickSoundPath));
+    }
+    installEventFilter(this);
+
+    m_discordRpc = std::make_unique<DiscordRPC>();
+    m_discordRpc->setMenuStatus();
+
     // the setup wizard applies the selected theme itself before it is shown
     if (!createSetupWizard()) {
         m_themeManager->applyCurrentlySelectedTheme(true);
@@ -1355,6 +1373,20 @@ bool Application::event(QEvent* event)
     }
 
     return QApplication::event(event);
+}
+
+bool Application::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::MouseButtonPress && m_clickSound) {
+        if (auto* button = qobject_cast<QAbstractButton*>(watched); button && button->isEnabled()) {
+            auto* mouseEvent = static_cast<QMouseEvent*>(event);
+            if (mouseEvent->button() == Qt::LeftButton) {
+                m_clickSound->play();
+            }
+        }
+    }
+
+    return QApplication::eventFilter(watched, event);
 }
 
 void Application::performMainStartupAction()
@@ -1577,6 +1609,18 @@ bool Application::launch(MinecraftInstance* instance,
         }
         connect(controller, &LaunchController::finished, this, &Application::controllerFinished);
         addRunningInstance();
+        if (m_discordRpc) {
+            QString mcVersion;
+            if (auto* profile = instance->getPackProfile()) {
+                mcVersion = profile->getComponentVersion("net.minecraft");
+                if (mcVersion.isEmpty()) {
+                    if (auto res = profile->reload(Net::Mode::Offline); res) {
+                        mcVersion = profile->getComponentVersion("net.minecraft");
+                    }
+                }
+            }
+            m_discordRpc->setPlayingStatus(instance->name(), mcVersion);
+        }
         QMetaObject::invokeMethod(controller, &Task::start, Qt::QueuedConnection);
         return true;
     } else if (instance->isRunning()) {
@@ -1661,6 +1705,10 @@ void Application::controllerFinished()
     }
     instance->setLaunchController(nullptr);
     subRunningInstance();
+
+    if (m_discordRpc && m_runningInstances == 0) {
+        m_discordRpc->setMenuStatus();
+    }
 
     // quit when there are no more windows.
     if (shouldExitNow()) {

@@ -58,6 +58,8 @@ class MainWindow;
 class ViewLogWindow;
 class GenericPageProvider;
 class QFile;
+class QSoundEffect;
+class DiscordRPC;
 class HttpMetaCache;
 class SettingsObject;
 class InstanceList;
@@ -115,6 +117,7 @@ class Application : public QApplication {
     ~Application() override;
 
     bool event(QEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
     SettingsObject* settings() const { return m_settings.get(); }
 
@@ -255,6 +258,8 @@ class Application : public QApplication {
     std::unique_ptr<TranslationsModel> m_translations;
     std::unique_ptr<GenericPageProvider> m_globalSettingsProvider;
     std::unique_ptr<ThemeManager> m_themeManager;
+    std::unique_ptr<QSoundEffect> m_clickSound;
+    std::unique_ptr<DiscordRPC> m_discordRpc;
 
     QMap<QString, std::shared_ptr<BaseProfilerFactory>> m_profilers;
 

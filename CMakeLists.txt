@@ -309,6 +309,7 @@ if(Launcher_QT_VERSION_MAJOR EQUAL 6)
             Concurrent
             Core
             CoreTools
+            Multimedia
             Network
             NetworkAuth
             OpenGL
@@ -515,6 +516,14 @@ elseif(WIN32)
     set(JARS_DEST_DIR "jars")
 else()
     message(FATAL_ERROR "Platform not supported")
+endif()
+
+if(EXISTS "${PROJECT_SOURCE_DIR}/sounds" AND IS_DIRECTORY "${PROJECT_SOURCE_DIR}/sounds")
+    install(
+        DIRECTORY "${PROJECT_SOURCE_DIR}/sounds"
+        DESTINATION "${BINARY_DEST_DIR}"
+        COMPONENT Runtime
+    )
 endif()
 
 
